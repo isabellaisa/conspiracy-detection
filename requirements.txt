@@ -14,3 +14,5 @@ pandas
 nltk
 tqdm
 matplotlib
+pydantic
+seaborn

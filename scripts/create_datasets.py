@@ -2,6 +2,7 @@ from paths import DatasetPaths, CT_NOVTT, VIDEOS_SAMPLE_1000
 import os
 import pandas as pd
 from path import Path
+import pickle as pk
 
 # returns a set of ids that were classified across all modalities
 #TODO/NOTA: NON AVEVO PENSATO AL FATTO CHE I PATH SONO HARDCODED SU LEONARDO. SOSTITUIRE ALMERNO QUIESTI DI ANALISI CON SEMPLICI PATH
@@ -32,6 +33,27 @@ def get_classified_ids(dataset: str):
             ids = ids & clean_ids
 
     return ids
+
+def get_unclassified_ids(classif_res_path: str, processed_ids_path: str):
+    """returns those ids that were elegible to be processed but weren't for some reason (non-compliant model output, oom or other errors occurred during classification).
+
+        classif_res_path: str --- path alla cartella dei risultati di classificazione per uun certo dataset. ad esempio per CT_NOVTT è classification_results/CT_NOVTT 
+        processed_ids_path: str --- path al file che contiene gli id che possono essere processati in tutte le modalità per un certo dataset
+    
+    """
+    with open(processed_ids_path, "rb") as f:
+        processed_ids = pk.load(f)
+
+    classified_ids = get_classified_ids(classif_res_path)
+    # both classified_ids and processed_ids are sets ma faccio x sicurezza
+    processed_ids = set(processed_ids) 
+
+    unclassified_ids = processed_ids - classified_ids
+    print(unclassified_ids)
+    return unclassified_ids
+
+
+
 
 def clean_result(df: pd.DataFrame):
     """returns a classification result dataframe whose columns are video_id and models used for classification, and only valids classification rows with values 0,1 """

@@ -12,6 +12,7 @@ torchinductor_igugliel/
 corrupted_iframes.txt
 corrupted_videos.txt
 scripts/create_samples.py
+gemma4_30B_venv 
 
 *.json
 *.parquet

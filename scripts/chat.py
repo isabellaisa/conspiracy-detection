@@ -6,10 +6,16 @@ import av
 import tarfile
 import io
 from PIL import Image
+from pydantic_validation import BinaryClassification, TreeBinaryClassification
 
 class ChatHistory:
 
+    def __init__(self):
+        binary_valid_json = BinaryClassification.model_dump_json()
+        tree_binary_valid_json = TreeBinaryClassification.model_dump_json()
 
+
+    
     @staticmethod
     def init_chat_history_v(video_file:str, prompt:str):
        

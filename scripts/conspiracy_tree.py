@@ -1,6 +1,9 @@
 from pydantic_validation import InternalNode
 import pydantic
-conspiracy_tree = {
+from dataclasses import dataclass
+
+
+CONSPIRACY_TREE = {
     "node": "Conspiracy Theories",
     "children": [
         {
@@ -306,6 +309,9 @@ conspiracy_tree = {
     ],
 }
 
+
+
+    
 
 def children(n: dict) -> list:
     return n.get("children", [])

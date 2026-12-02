@@ -1,7 +1,6 @@
-from inference import video_classification, vt_classification, it_classification, it_concat_classification, transcript_classification
-from paths import DatasetPaths, MIXED_SAMPLE_1000, CT_VIDEOS, CT_NOVTT, VIDEOS_SAMPLE_1000
-from transformers import AutoProcessor, AutoModelForMultimodalLM
-from prompt import Prompt, SIMPLE_PROMPT, DEFINITION_PROMPT
+from paths import DatasetPaths, CT_NOVTT, VIDEOS_SAMPLE_1000
+from inference import LLMClassifier
+from prompt import Prompt
 import os
 import torch
 import gc
@@ -12,7 +11,7 @@ OOM_LOG = "/leonardo_work/IscrC_MARGOT/igugliel/classification_results/oom_log.t
 PROBLEMS_LOG = "/leonardo_work/IscrC_MARGOT/igugliel/classification_results/problems.txt"
 #MODEL_ID = f"{os.environ['FAST']}/models/gemma-4-E4B-it"
 # MODEL_ID = "Qwen/Qwen3-VL-8B-Instruct"
-MODEL_ID = "Qwen/Qwen3-VL-32B-Instruct"
+#MODEL_ID = "Qwen/Qwen3-VL-32B-Instruct"
 # in totale devo eseguire 14 funzioni - 7 simple, 7 con def. dato che non posso dividerei in chunk i video per il modo in cui ho scritto le funzioni 
 # di inferenza (capire se è possibile modificare questa cosa senza disruggere il progetto) posso almeno spostare ogni funzione su un job diverso. 
 # la funzione run inference può avere un case switch con id dei chingk, in base a id esegeu funzione diversa?
@@ -22,54 +21,55 @@ def run_inference_chunked(dir: DatasetPaths, model_name:str, model_id:str, chunk
     dir.ensure_dirs()
     
     #load the model
-
-    processor = AutoProcessor.from_pretrained(model_id)
-    model = AutoModelForMultimodalLM.from_pretrained(
-        model_id,
-        dtype="auto",
-        device_map="auto",
-        
+    classifier = LLMClassifier(model_id, model_name)
+    simple_prompt = Prompt(False, False)
+    def_prompt = Prompt(True, False)
     
-    ).eval()
 
     
     tasks = {
-        0: lambda : transcript_classification(model, processor, SIMPLE_PROMPT, dir, model_name),
-        1: lambda: transcript_classification(model, processor, DEFINITION_PROMPT , dir, model_name),
-        2: lambda: video_classification(model, processor, SIMPLE_PROMPT, dir, model_name),
-        3: lambda: video_classification(model, processor, DEFINITION_PROMPT, dir, model_name),
-        4: lambda: vt_classification(model, processor, SIMPLE_PROMPT, dir, model_name),
-        5: lambda: vt_classification(model, processor, DEFINITION_PROMPT, dir, model_name),
-        6: lambda: it_classification(model, processor, dir.iframes, SIMPLE_PROMPT, dir, model_name) ,
-        7: lambda: it_classification(model, processor, dir.iframes, DEFINITION_PROMPT, dir, model_name),
-        8: lambda: it_classification(model, processor, dir.shotbased, SIMPLE_PROMPT, dir, model_name) ,
-        9: lambda: it_classification(model, processor, dir.shotbased, DEFINITION_PROMPT, dir, model_name),
-        10: lambda: it_concat_classification(model, processor, dir.iframes, dir.concat_iframes, SIMPLE_PROMPT, dir, model_name) ,
-        11: lambda: it_concat_classification(model, processor, dir.iframes, dir.concat_iframes, DEFINITION_PROMPT, dir, model_name),
-        12: lambda: it_concat_classification(model, processor, dir.shotbased, dir.concat_shotbased, SIMPLE_PROMPT, dir, model_name),
-        13: lambda: it_concat_classification(model, processor, dir.shotbased, dir.concat_shotbased, DEFINITION_PROMPT, dir, model_name),
-        14: lambda: it_classification(model, processor, dir.trnsntv2, SIMPLE_PROMPT, dir, model_name),
-        15: lambda: it_classification(model, processor, dir.trnsntv2, DEFINITION_PROMPT, dir, model_name),
-        16: lambda: it_concat_classification(model, processor, dir.trnsntv2, dir.concat_trnsntv2, SIMPLE_PROMPT, dir, model_name),
-        17: lambda: it_concat_classification(model, processor, dir.trnsntv2, dir.concat_trnsntv2, DEFINITION_PROMPT, dir, model_name)
+        0: lambda : classifier.transcript_classification( simple_prompt, dir),
+        1: lambda: classifier.transcript_classification(def_prompt , dir),
+        2: lambda: classifier.video_classification(simple_prompt, dir),
+        3: lambda: classifier.video_classification(def_prompt, dir),
+        4: lambda: classifier.vt_classification(simple_prompt, dir),
+        5: lambda: classifier.vt_classification(def_prompt, dir),
+        6: lambda: classifier.it_classification(dir.iframes, simple_prompt, dir) ,
+        7: lambda: classifier.it_classification(dir.iframes, def_prompt, dir),
+        8: lambda: classifier.it_classification(dir.shotbased, simple_prompt, dir) ,
+        9: lambda: classifier.it_classification(dir.shotbased, def_prompt, dir),
+        10: lambda: classifier.it_concat_classification(dir.iframes, dir.concat_iframes, simple_prompt, dir) ,
+        11: lambda: classifier.it_concat_classification(dir.iframes, dir.concat_iframes, def_prompt, dir),
+        12: lambda: classifier.it_concat_classification(dir.shotbased, dir.concat_shotbased, simple_prompt, dir),
+        13: lambda: classifier.it_concat_classification(dir.shotbased, dir.concat_shotbased, def_prompt, dir),
+        14: lambda: classifier.it_classification(dir.trnsntv2, simple_prompt, dir),
+        15: lambda: classifier.it_classification(dir.trnsntv2, def_prompt, dir),
+        16: lambda: classifier.it_concat_classification(dir.trnsntv2, dir.concat_trnsntv2, simple_prompt, dir),
+        17: lambda: classifier.it_concat_classification(dir.trnsntv2, dir.concat_trnsntv2, def_prompt, dir)
         
     }
 
     problem_tasks = {
 
-        0: lambda: it_classification(model, processor, dir.trnsntv2, SIMPLE_PROMPT, dir, model_name),
-        1: lambda: it_classification(model, processor, dir.trnsntv2, DEFINITION_PROMPT, dir, model_name),
-        2:lambda: it_classification(model, processor, dir.shotbased, SIMPLE_PROMPT, dir, model_name) ,
-        3: lambda: it_classification(model, processor, dir.shotbased, DEFINITION_PROMPT, dir, model_name),
-        4: lambda: it_classification(model, processor, dir.iframes, SIMPLE_PROMPT, dir, model_name) ,
-        5: lambda: it_classification(model, processor, dir.iframes, DEFINITION_PROMPT, dir, model_name)
+        0: lambda: classifier.it_concat_classification(dir.iframes, dir.concat_iframes, simple_prompt, dir) ,
+        1: lambda: classifier.it_concat_classification(dir.iframes, dir.concat_iframes, def_prompt, dir),
+        2: lambda: classifier.it_concat_classification(dir.shotbased, dir.concat_shotbased, simple_prompt, dir),
+        3: lambda: classifier.it_concat_classification(dir.shotbased, dir.concat_shotbased, def_prompt, dir),
+        4: lambda: classifier.it_concat_classification(dir.trnsntv2, dir.concat_trnsntv2, simple_prompt, dir),
+        5: lambda: classifier.it_concat_classification(dir.trnsntv2, dir.concat_trnsntv2, def_prompt, dir),
+        6: lambda: classifier.it_classification(dir.iframes, simple_prompt, dir) ,
+        7: lambda: classifier.it_classification(dir.iframes, def_prompt, dir),
+        8: lambda: classifier.it_classification(dir.shotbased, simple_prompt, dir) ,
+        9: lambda: classifier.it_classification(dir.shotbased, def_prompt, dir),
+        10: lambda: classifier.it_classification(dir.trnsntv2, simple_prompt, dir),
+        11: lambda: classifier.it_classification(dir.trnsntv2, def_prompt, dir),
 
     }
 
 
     try :
-        tasks[chunk_id]()
-        #problem_tasks[chunk_id]()
+        #tasks[chunk_id]()
+        problem_tasks[chunk_id]()
     except torch.cuda.OutOfMemoryError:
        #log_failure(video_id, "oom")
        with open(OOM_LOG, "a") as p:
@@ -86,8 +86,8 @@ if __name__ == "__main__":
     parser.add_argument("--model_name")
     args = parser.parse_args()
 
-    DATASETS = {"VIDEOS_100": VIDEOS_SAMPLE_1000, "CT_NOVTT": CT_NOVTT}
-    #dataset = DATASETS[args.dataset]
+    DATASETS = {"VIDEOS_1000": VIDEOS_SAMPLE_1000, "CT_NOVTT": CT_NOVTT}
+    dataset = DATASETS[args.dataset]
     MODELS = {
         "gemma4_E4B": f"{os.environ['FAST']}/models/gemma-4-E4B-it",
         "gemma4_31BIT": "google/gemma-4-31B-it", 
@@ -100,4 +100,4 @@ if __name__ == "__main__":
     model_id = MODELS[model_name]
     
     # model_name = "qwen3VL_32BI"
-    run_inference_chunked(VIDEOS_SAMPLE_1000, model_name, model_id, chunk_id=args.chunk_id, num_chunks=args.num_chunks)
+    run_inference_chunked(dataset, model_name, model_id, chunk_id=args.chunk_id, num_chunks=args.num_chunks)

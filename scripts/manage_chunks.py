@@ -1,7 +1,9 @@
 #to manage outputs of chunked execution + results analysis
 import pickle
 import pandas as pd
-from paths import MIXED_SAMPLE_1000, VIDEOS_SAMPLE_1000, CT_NOVTT
+from paths import DatasetPaths,  VIDEOS_SAMPLE_1000, CT_NOVTT
+import os
+import itertools
 
 def merge_transcript_chunks(dir, num_chunks:int):
 
@@ -45,12 +47,31 @@ def analyse_processed_mixed_1000(merged):
     num_ct = valid_sample.groupby(["label"]).count()
     print(f"number of cts in valid sample: {num_ct}")
 
+def merge_classification_chunks(dir: DatasetPaths):
+    """unisce con outer join tutti i file che nella stessa cartella (dataset) hanno lo stesso tipo di configurazione"""
+    filenames = os.listdir(DatasetPaths.results)
+    #filenames = ['classification_t_simple', 'classification_it_concat_simple_trnsntv2', 'classification_t_definition','classification_it_concat_definition_trnsntv2']
+    filenames = sorted(filenames)
+    #print(filenames)
+    # empty list to store results
+    result = []
+    def prefix(string):
+        pieces = string.split('_')
+        return pieces[: (len(pieces)-3)]
+    # groupby with lambda function to extract prefix
+    iterator = itertools.groupby(filenames, prefix)
+
+    for f, group in iterator:
+        result.append(list(group))
+
+    #print(result)
+    for group in result:
+        dataframes = []
+        for f in group:
+            pd.read_csv
+
+
 
 if __name__ == "__main__":
-    merge_transcript_chunks(CT_NOVTT, 10)
-    # transcripts_path = "/leonardo_scratch/fast/IscrC_MARGOT/processed_data/mixed_sample_1000/transcript/transcript"
-    
-    # with open(transcripts_path, "rb") as pk:
-    #     merged = pickle.load(pk)
-
-    # analyse_processed_mixed_1000(merged)
+    #merge_transcript_chunks(CT_NOVTT, 10)
+    merge_classification_chunks()

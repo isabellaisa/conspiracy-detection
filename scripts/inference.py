@@ -8,11 +8,14 @@ import pandas as pd
 import pickle
 import tarfile
 from transformers import AutoProcessor, AutoModelForMultimodalLM
-from prompt import Prompt, PROMPTS
+from prompt import Prompt
 from chat import ChatHistory
 from paths import DatasetPaths, VIDEOS_SAMPLE_1000, CT_NOVTT
 from create_datasets import get_unclassified_ids
-
+from typing import Type
+from pydantic import BaseModel, ValidationError
+from pydantic_validation import BinaryClassification, TreeBinaryClassification
+import re
 
 DATASET_METRICS = "/leonardo_work/IscrC_MARGOT/igugliel/dataset_metrics"
 
@@ -22,7 +25,18 @@ QWEN_8B_ID = "Qwen/Qwen3-VL-8B-Instruct"
 QWEN_32B_ID = "Qwen/Qwen3-VL-32B-Instruct"
 GEMMA_31B_ID = "google/gemma-4-31B-it"
 
+def parse_response(video_id, res, model: Type[BaseModel]):
+  try:
+    clean_res = re.search(r"\{.*\}", res, re.DOTALL).group(0)
 
+    validated = model.model_validate_json(clean_res)
+    #se il formato è giusto 
+    return str(validated.label)
+      
+  except ValidationError:
+    #se il formato non è giusto, sostituisci con nan (stringa vuota) ma stampa la classificazione sbagliata
+    print(f"validation error -- video_id: {video_id}, classification: {res}")
+    return ""
 
 class LLMClassifier:
 
@@ -71,6 +85,9 @@ class LLMClassifier:
 
     return response
 
+
+     
+
   def handle_exception(self, e: Exception, problematic_videos: set, video_id):
       traceback.print_exc()
       print(e)
@@ -83,6 +100,12 @@ class LLMClassifier:
     if results_save_path.exists():
     
       results_file = pd.read_csv(results_save_path)
+      #replace old results with new results
+      cols= results_file.columns.to_list
+      col = f"classification_{self.model_name}"
+      if col in cols:
+        results_file.drop([col])
+      
       new_results = pd.DataFrame(classification, columns = ["video_id", f"classification_{self.model_name}"])
       # to be sure: cast video_id to string on both dataframes
       results_file = results_file.astype({"video_id":str})
@@ -105,14 +128,15 @@ class LLMClassifier:
 
     for key, value in transcripts_dict.items():
       try:
-        ch = ChatHistory.init_chat_history_t(value, prompt.prompt_body)
-        response = self.get_model_response(ch)
+        ch = ChatHistory.init_chat_history_t(value, prompt.build())
+        raw_response = self.get_model_response(ch)
+        response = parse_response(key, raw_response, prompt.output_model)
         classification.append({"video_id": key, f"classification_{self.model_name}": response})
       except Exception as e:
         self.handle_exception(e, problematic_videos, key)
 
     print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
-    results_file_path = Path(f"{dataset_paths.results}/classification_t_{prompt.prompt_type.value}")
+    results_file_path = Path(f"{dataset_paths.results}/classification_t_{prompt.type}")
     self.save_results(results_file_path, classification)
 
   def video_classification(self, prompt:Prompt, dataset_paths:DatasetPaths):
@@ -122,15 +146,16 @@ class LLMClassifier:
       transcripts_dict = pickle.load(pk)
 
     classification = []
-    problematic_videos = []
+    problematic_videos = set()
     
     for key in transcripts_dict.keys():
       try:
         video_path = dataset_paths.raw_videos / key
-        print(video_path, flush=True)
-        ch, metadata = ChatHistory.init_chat_history_v(str(video_path), prompt.prompt_body)
-        response = self.get_model_response(ch, metadata)
-        print(response, flush=True)
+        #print(video_path, flush=True)
+        ch, metadata = ChatHistory.init_chat_history_v(str(video_path), prompt.build())
+        raw_response = self.get_model_response(ch, metadata)
+        response = parse_response(key, raw_response, prompt.output_model)
+        #print(response, flush=True)
         classification.append({"video_id": key, f"classification_{self.model_name}": response})
       except Exception as e :
         self.handle_exception(e, problematic_videos, key)
@@ -138,7 +163,7 @@ class LLMClassifier:
     # with open(PROBLEMS_LOG, "a") as f:
     #   f.write("\n".join(problematic_videos))
     print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
-    results_file_path = Path(f"{dataset_paths.results}/classification_v_{prompt.prompt_type.value}")
+    results_file_path = Path(f"{dataset_paths.results}/classification_v_{prompt.type}")
     
     self.save_results(results_file_path, classification)
 
@@ -151,14 +176,15 @@ class LLMClassifier:
         transcripts_dict = pickle.load(pk)
     
     classification = []
-    problematic_videos = []
+    problematic_videos = set()
 
     for key, value in transcripts_dict.items():
       try:
         video_path = dataset_paths.raw_videos / key
         
-        ch, metadata = ChatHistory.init_chat_history_vt(str(video_path), value, prompt.prompt_body)
-        response = self.get_model_response(ch, metadata)
+        ch, metadata = ChatHistory.init_chat_history_vt(str(video_path), value, prompt.build())
+        raw_response = self.get_model_response(ch, metadata)
+        response = parse_response(key, raw_response, prompt.output_model)
         classification.append({"video_id": key, f"classification_{self.model_name}": response})
       except Exception as e :
         self.handle_exception(e, problematic_videos, key)
@@ -166,7 +192,7 @@ class LLMClassifier:
     # with open(PROBLEMS_LOG, "a") as f:
     #   f.write("\n".join(problematic_videos))
     print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
-    results_file_path = Path(f"{dataset_paths.results}/classification_vt_{prompt.prompt_type.value}")
+    results_file_path = Path(f"{dataset_paths.results}/classification_vt_{prompt.type}")
     self.save_results(results_file_path, classification)
   
   
@@ -178,8 +204,8 @@ class LLMClassifier:
     
     keyframes_type = keyframes_dir.stem
     classification = []
-    problematic_videos=[]  
-    results_file_path = Path(f"{dataset_paths.results}/classification_it_{prompt.prompt_type.value}_{keyframes_type}")
+    problematic_videos=set()  
+    results_file_path = Path(f"{dataset_paths.results}/classification_it_{prompt.type}_{keyframes_type}")
     
     for file in dataset_paths.transcript_timestamped.iterdir():
       
@@ -188,8 +214,9 @@ class LLMClassifier:
       try:
         keyframes = str(keyframes_dir / "frames" / f"{video_id}.tar")
         keyframes_ts = str(keyframes_dir/ f"{video_id}.csv")
-        ch = ChatHistory.init_chat_history_it(keyframes, keyframes_ts, file, prompt.prompt_body)
-        response = self.get_model_response(ch)
+        ch = ChatHistory.init_chat_history_it(keyframes, keyframes_ts, file, prompt.build())
+        raw_response = self.get_model_response(ch)
+        response = parse_response(video_id, raw_response, prompt.output_model)
         print(f"video id: {video_id}, classification:{response}")
         classification.append({"video_id": video_id, f"classification_{self.model_name}": response})
       
@@ -202,34 +229,36 @@ class LLMClassifier:
     print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
     self.save_results(results_file_path, classification)
     
-  def it_classification(self, keyframes_dir:Path, prompt:Prompt, dataset_paths:DatasetPaths, unclass_ids):
-    keyframes_type = keyframes_dir.stem
-    classification = []
-    problematic_videos = set()  
-    results_file_path = Path(f"{dataset_paths.results}/classification_it_{prompt.prompt_type.value}_{keyframes_type}_unclassif")
+  # def it_classification(self, keyframes_dir:Path, prompt:Prompt, dataset_paths:DatasetPaths, unclass_ids):
+  #   keyframes_type = keyframes_dir.stem
+  #   classification = []
+  #   problematic_videos = set()  
+  #   results_file_path = Path(f"{dataset_paths.results}/classification_it_{prompt.type}_{keyframes_type}_unclassif")
     
-    for id in unclass_ids:
+  #   for id in unclass_ids:
 
-      file = Path(dataset_paths.transcript_timestamped / f"{id}.csv" )
+  #     file = Path(dataset_paths.transcript_timestamped / f"{id}.csv" )
       
-      video_id = id
+  #     video_id = id
       
-      try:
-        keyframes = str(keyframes_dir / "frames" / f"{video_id}.tar")
-        keyframes_ts = str(keyframes_dir/ f"{video_id}.csv")
-        ch = ChatHistory.init_chat_history_it(keyframes, keyframes_ts, file, prompt.prompt_body)
-        response = self.get_model_response(ch)
-        print(f"video id: {video_id}, classification:{response}")
-        classification.append({"video_id": video_id, f"classification_{self.model_name}": response})
+  #     try:
+  #       keyframes = str(keyframes_dir / "frames" / f"{video_id}.tar")
+  #       keyframes_ts = str(keyframes_dir/ f"{video_id}.csv")
+  #       ch = ChatHistory.init_chat_history_it(keyframes, keyframes_ts, file, prompt.build())
+  #       raw_response = self.get_model_response(ch)
+  #       response = parse_response(video_id, raw_response, prompt.output_model)
+  
+  #       print(f"video id: {video_id}, classification:{response}")
+  #       classification.append({"video_id": video_id, f"classification_{self.model_name}": response})
       
-      except Exception as e :
-        print(f"problem with video {video_id} \n chat history passed: {ch}")
-        self.handle_exception(e, problematic_videos, video_id)
+  #     except Exception as e :
+  #       print(f"problem with video {video_id} \n chat history passed: {ch}")
+  #       self.handle_exception(e, problematic_videos, video_id)
         
-    # with open(PROBLEMS_LOG, "a") as f:
-    #   f.write("\n".join(problematic_videos))
-    print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
-    self.save_results(results_file_path, classification)
+  #   # with open(PROBLEMS_LOG, "a") as f:
+  #   #   f.write("\n".join(problematic_videos))
+  #   print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
+  #   self.save_results(results_file_path, classification)
 
   #keyframes dir e concat dir sono per scegliere se usare i frame shotbased o iframe
   def it_concat_classification(self, keyframes_dir:Path, concat_dir:Path, prompt:Prompt, dataset_paths:DatasetPaths):
@@ -245,8 +274,9 @@ class LLMClassifier:
         #GET THE FOLDER WITH THE IMAGES
         keyframes = str(keyframes_dir/"frames"/ f"{video_id}.tar")
         
-        ch = ChatHistory.init_chat_history_it_concat(keyframes, file, prompt.prompt_body)
-        response = self.get_model_response(ch)
+        ch = ChatHistory.init_chat_history_it_concat(keyframes, file, prompt.build())
+        raw_response = self.get_model_response(ch)
+        response = parse_response(video_id, raw_response, prompt.output_model)
         classification.append({"video_id": video_id, f"classification_{self.model_name}": response})
       except Exception as e :
         self.handle_exception(e, problematic_videos, video_id)
@@ -254,20 +284,19 @@ class LLMClassifier:
     # with open(PROBLEMS_LOG, "a") as f:
     #   f.write("\n".join(problematic_videos))
     print(f"videos that threw exceptions - not classified videos \n {problematic_videos} ")
-    results_file_path = Path(f"{dataset_paths.results}/classification_it_concat_{prompt.prompt_type.value}_{keyframes_type}")
+    results_file_path = Path(f"{dataset_paths.results}/classification_it_concat_{prompt.type}_{keyframes_type}")
     self.save_results(results_file_path, classification)
 
 
 def main():
-  qwen32B_classifier = LLMClassifier(QWEN_32B_ID,"qwen3VL_32BI")
-  unclass_ids = get_unclassified_ids("classification_results_hightemp/CT_NOVTT_video", "dataset_metrics/CT_NOVTT_video_processed_ids" )
-  print(f"unclass_ids before classification: {unclass_ids}")
-  qwen32B_classifier.it_classification(CT_NOVTT.shotbased, PROMPTS[0], CT_NOVTT, unclass_ids)
-
-  #it_classification(model, processor, VIDEOS_SAMPLE_1000.shotbased, PROMPTS[0], VIDEOS_SAMPLE_1000, "qwen3VL_32BI")
-  # ch = ChatHistory.init_chat_history_test("qual è la capitale dell'italia?")
-  # res = get_model_response(ch, model, processor)
-  # print(res)
+  # #qwen32B_classifier = LLMClassifier(QWEN_32B_ID,"qwen3VL_32BI")
+  # gemma4B_classifier = LLMClassifier(GEMMA_4B_ID, "gemma4_E4B")
+  # #unclass_ids = get_unclassified_ids("classification_results_hightemp/CT_NOVTT_video", "dataset_metrics/CT_NOVTT_video_processed_ids" )
+  # unclass_ids = {'7009303700120308997', '7092202801060646187'}
+  # simple_prompt = Prompt(False, False)
+  # #qwen32B_classifier.it_classification(CT_NOVTT.shotbased, simple_prompt, CT_NOVTT, unclass_ids)
+  # gemma4B_classifier.it_classification(CT_NOVTT.shotbased, simple_prompt, CT_NOVTT, unclass_ids)
+  return
 
   
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal, Union 
-
+import json
 
 
 # in caso di rispostas del modello con reasoning, voglio un output di classificazione e una struttura di dict valida (che rappresenta l'attraversamento del grafo) 
@@ -34,3 +34,6 @@ class TreeBinaryClassification(BaseModel):
     tree_path: InternalNode
 
 InternalNode.model_rebuild()
+
+res = json.dumps({"label": 0})     # '{"label": 0}' con doppi apici (JSON vero)
+print(BinaryClassification.model_validate_json(res))

@@ -45,11 +45,21 @@ def get_unclassified_ids(classif_res_path: str, processed_ids_path: str):
         processed_ids = pk.load(f)
 
     classified_ids = get_classified_ids(classif_res_path)
+    #normalizza a string
+    def normalize_to_str(s):
+        return {str(x).strip() for x in s if x is not None and str(x).strip()}
     # both classified_ids and processed_ids are sets ma faccio x sicurezza
+    classified_ids = normalize_to_str(classified_ids)
     processed_ids = set(processed_ids) 
 
+    # print(len(processed_ids))
+    # print(len(classified_ids))
+    
+    # print(classified_ids)
+    # print(classified_ids.issubset(processed_ids))
     unclassified_ids = processed_ids - classified_ids
-    print(unclassified_ids)
+    # print(unclassified_ids)
+    # print(len(unclassified_ids))
     return unclassified_ids
 
 
@@ -116,6 +126,11 @@ def create_new(ct_ds: str, non_ct_ds:str, new_dataset_dir: str, ct_perc: int):
         
         
 
+# if __name__== "__main__":
 
+#     for f in VIDEOS_SAMPLE_1000.results.iterdir():
+#         df = pd.read_csv(f)
+#         df["classification_gemma4_E4B"] = df["classification_gemma4_E4B"].str.extract('(\d+)')
+#         df.to_csv(f, index=False)
 
 

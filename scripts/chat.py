@@ -7,14 +7,18 @@ import tarfile
 import io
 from PIL import Image
 from pydantic_validation import BinaryClassification, TreeBinaryClassification
+import json
+from typing import Optional, Type
+from pydantic import BaseModel
+
+def schema_instruction(model: Type[BaseModel]):
+    schema = json.dumps(model.model_json_schema(), indent=2)
+    return ("Answer only with a valid JSON object that is compliant "
+            f"with this schema:\n{schema}")
+
 
 class ChatHistory:
-
-    def __init__(self):
-        binary_valid_json = BinaryClassification.model_dump_json()
-        tree_binary_valid_json = TreeBinaryClassification.model_dump_json()
-
-
+    
     
     @staticmethod
     def init_chat_history_v(video_file:str, prompt:str):
